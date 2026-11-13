@@ -1,0 +1,45 @@
+@model DocumentosIndexViewModel
+@using Spagoszohobook.Models.Documents
+@{ ViewData["Title"] = "Documentos"; }
+<div class="page-intro"><div><h2>Gestión de documentos</h2><p>Consulta y filtra los archivos incluidos en esta demostración local.</p></div><span class="demo-pill">@Model.Documentos.Count resultado(s)</span></div>
+@if (!string.IsNullOrWhiteSpace(Model.Message)) { <div class="@(Model.MessageIsError ? "error-message" : "info-message")" role="status">ⓘ @Model.Message</div> }
+@if (Model.IsGraphMode)
+{
+    var run = Model.Run;
+    <section class="panel mb-3">
+        <div class="panel-heading"><div><h2>Análisis de documentos</h2><p>@(run is null ? "Analiza manualmente los PDF de la carpeta seleccionada en Configuración › SharePoint." : $"Carpeta: {run.FolderName} ({run.FolderPath}) · {run.StartedAt.ToLocalTime():dd/MM/yyyy HH:mm}")</p></div><span class="status status-pendiente">Sin guardar</span></div>
+        <form asp-action="Analizar" method="post" class="form-actions mt-3">
+            <button class="btn btn-primary" type="submit">Analizar documentos</button>
+            <button class="btn btn-outline-primary" type="submit" name="reprocesar" value="true">Reprocesar todo</button>
+            <a class="btn btn-light" asp-controller="Configuracion" asp-action="SharePoint">Cambiar carpeta</a>
+        </form>
+        <div class="notice mt-3">Los resultados son temporales: viven solo en memoria, no sobreviven a un reinicio y no constituyen un historial permanente. Los archivos no se guardan y SharePoint no se modifica. El registro de “ya procesado” evita repetir la misma versión de un archivo mientras la aplicación siga en ejecución.</div>
+        @if (run is not null)
+        {
+            @if (run.Truncated) { <div class="info-message mt-3">Se analizaron solo los primeros archivos permitidos por ejecución.</div> }
+            @if (run.UnsupportedFileCount > 0) { <div class="info-message mt-3">@run.UnsupportedFileCount archivo(s) XML/ZIP omitido(s): esta fase solo analiza PDF.</div> }
+            <div class="table-responsive"><table class="table app-table"><thead><tr><th>Nombre</th><th>Tipo detectado</th><th>Fecha</th><th>Estado</th><th>Campos</th><th>Relacionados</th><th>Acciones</th></tr></thead><tbody>
+            @if (run.Documents.Count == 0) { <tr><td colspan="7"><div class="empty-state"><strong>No hay PDF en la carpeta</strong><span>Selecciona otra carpeta.</span></div></td></tr> }
+            @foreach (var d in run.Documents)
+            {
+                <tr><td><span class="file-type">PDF</span><strong>@d.File.Name</strong>@if (d.ReusedFromRegistry){<small class="d-block text-muted">Misma versión ya procesada en esta ejecución</small>}</td>
+                <td>@DocumentLabels.Type(d.Type)</td>
+                <td>@(d.File.ModifiedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "—")</td>
+                <td><span class="status @DocumentLabels.StatusCss(d.Status)">@DocumentLabels.Status(d.Status)</span></td>
+                <td>@(d.Fields.Count == 0 ? "—" : $"{d.IdentifiedFieldCount}/{d.Fields.Count}")</td>
+                <td>@if (d.Match is null){<span>—</span>}else{<span class="status @DocumentLabels.MatchCss(d.Match.Status)">@DocumentLabels.Match(d.Match.Status)</span><small class="d-block text-muted">@d.Match.Links.Count enlace(s)</small>}</td>
+                <td><a class="btn btn-sm btn-outline-primary" asp-action="DetalleAnalisis" asp-route-id="@d.Id">Ver detalle</a></td></tr>
+            }
+            </tbody></table></div>
+        }
+    </section>
+}
+else
+{
+    <div class="info-message" role="status">ⓘ El análisis real de documentos se habilita con <code>SharePoint:Provider=Graph</code>. Esta pantalla muestra datos de demostración.</div>
+}
+@if (!Model.IsGraphMode)
+{
+<form method="get" class="panel filter-panel"><div class="filter-grid"><div><label for="nombre">Nombre de archivo</label><input class="form-control" id="nombre" name="nombre" value="@Model.Nombre" placeholder="Buscar por nombre..." /></div><div><label for="tipo">Tipo</label><select class="form-select" id="tipo" name="tipo"><option value="">Todos</option>@foreach(var v in new[]{"PDF","XML","ZIP"}){<option value="@v" selected="@(Model.Tipo == v)">@v</option>}</select></div><div><label for="estado">Estado</label><select class="form-select" id="estado" name="estado"><option value="">Todos</option>@foreach(var v in new[]{"Detectado","Pendiente","En procesamiento","Procesado","Error"}){<option value="@v" selected="@(Model.Estado == v)">@v</option>}</select></div><div><label for="fecha">Fecha</label><input class="form-control" type="date" id="fecha" name="fecha" value="@Model.Fecha?.ToString("yyyy-MM-dd")" /></div><button class="btn btn-primary" type="submit">Aplicar filtros</button><a class="btn btn-light" asp-action="Index">Limpiar</a></div></form>
+<section class="panel"><div class="demo-strip">Estos documentos son datos simulados. No se ha leído, descargado ni procesado ningún archivo real.</div><div class="table-responsive"><table class="table app-table"><thead><tr><th>Nombre del archivo</th><th>Tipo</th><th>Fecha de recepción</th><th>Origen</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@if (Model.Documentos.Count == 0) { <tr><td colspan="6"><div class="empty-state"><strong>No hay coincidencias</strong><span>Prueba modificando o limpiando los filtros.</span></div></td></tr> }@foreach(var item in Model.Documentos){<tr><td><span class="file-type">@item.Tipo</span><strong>@item.Nombre</strong></td><td>@item.Tipo</td><td>@item.FechaRecepcion.ToString("dd/MM/yyyy HH:mm")</td><td>@item.Origen</td><td><span class="status status-@item.Estado.ToLower().Replace(" ", "-")">@item.Estado</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Detalle" asp-route-id="@item.Id">Ver detalle</a></td></tr>}</tbody></table></div></section>
+}

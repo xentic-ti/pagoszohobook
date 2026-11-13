@@ -1,0 +1,119 @@
+@model SharePointExplorerPageViewModel
+@using Spagoszohobook.Services.Configuration
+@{ ViewData["Title"] = "Configuración de SharePoint"; var selectedDrive = Model.SelectedFolder?.DriveId; var selectedFolder = Model.SelectedFolder?.ItemId; var activeCfg = Model.ActiveFolder?.Configuration; var activeState = Model.ActiveFolder?.State; var savedMatch = Model.SelectedFolder is null ? null : Model.SavedConfigurations.FirstOrDefault(x => x.DriveId == Model.SelectedFolder.DriveId && x.FolderItemId == Model.SelectedFolder.ItemId); var sitePlaceholder = Model.IsGraphMode ? "Se obtiene al probar el acceso al sitio" : "Se resolverá con Microsoft Graph en una fase posterior"; }
+
+<div class="page-intro"><div><h2>Origen de documentos</h2><p>@(Model.IsGraphMode ? "Explora tu sitio real de SharePoint con tus propios permisos y selecciona temporalmente una carpeta." : "Explora la estructura simulada y selecciona temporalmente una carpeta.")</p></div><div class="status-group">@if (Model.IsGraphMode){<span class="demo-pill">Microsoft Graph</span><span class="status @(Model.IsConnected ? "status-procesado" : "status-neutral")">@(Model.IsConnected ? "Conectado" : "No conectado")</span>}else{<span class="demo-pill">Modo demostración</span><span class="status status-neutral">SharePoint no conectado</span>}</div></div>
+
+<div class="phase-status"><div><span class="status-symbol">!</span><div><strong>@(Model.IsGraphMode ? "Configuraciones guardadas en SQL Server" : "Modo demostración: sin escritura en SQL")</strong><small>@(Model.IsGraphMode ? "«Guardar y activar» registra la carpeta y la fija como TU carpeta activa, que se conserva tras reiniciar y es la que usa Documentos. La selección del explorador es temporal. No hay supervisión automática." : "Nada se guarda en la base de datos en este modo.")</small></div></div></div>
+
+@if (!string.IsNullOrWhiteSpace(Model.Message)) { <div class="@(Model.HasExplorerError ? "error-message" : "info-message")" role="status">ⓘ @Model.Message</div> }
+
+<section class="panel configuration-panel">
+    <div class="panel-heading"><div><h2>Datos del sitio</h2><p>@(Model.IsGraphMode ? "Se guardan el sitio, la biblioteca y la carpeta seleccionada. La frecuencia y la supervisión no se guardan todavía." : "Los valores no se conservan en modo demostración.")</p></div><span class="status @(Model.IsGraphMode ? "status-procesado" : "status-neutral")">@(Model.IsGraphMode ? "Persistencia SQL" : "Sin persistencia")</span></div>
+    <form asp-action="SharePoint" method="post" class="configuration-form">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <input type="hidden" name="currentDriveId" value="@Model.CurrentDriveId" />
+        <input type="hidden" name="currentFolderId" value="@Model.Contents?.CurrentFolder.ItemId" />
+        <input type="hidden" name="selectedDriveId" value="@selectedDrive" />
+        <input type="hidden" name="selectedFolderId" value="@selectedFolder" />
+        <input asp-for="Configuration.DriveId" type="hidden" />
+        <input asp-for="Configuration.FolderItemId" type="hidden" />
+        <input asp-for="Configuration.RelativePath" type="hidden" />
+        <div class="form-row">
+            <div class="form-field"><label asp-for="Configuration.SiteUrl"></label><input asp-for="Configuration.SiteUrl" class="form-control" /><span asp-validation-for="Configuration.SiteUrl" class="text-danger"></span><small>Solo se aceptan direcciones HTTPS de SharePoint.</small></div>
+            <div class="form-field"><label asp-for="Configuration.SiteId"></label><input asp-for="Configuration.SiteId" class="form-control" readonly="@Model.IsGraphMode" placeholder="@sitePlaceholder" /><small>@(Model.IsGraphMode ? "Informativo; siempre se resuelve desde la URL." : "Identificador opcional; se conserva como texto.")</small></div>
+        </div>
+        <div class="form-row compact-row">
+            <div class="form-field"><label asp-for="Configuration.PollingFrequencyMinutes"></label><input asp-for="Configuration.PollingFrequencyMinutes" class="form-control" /><span asp-validation-for="Configuration.PollingFrequencyMinutes" class="text-danger"></span></div>
+            <div class="switch-field"><div><label asp-for="Configuration.MonitoringEnabled"></label><small>Preferencia temporal. No inicia tareas automáticas.</small></div><div class="form-check form-switch"><input asp-for="Configuration.MonitoringEnabled" class="form-check-input" /></div></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" name="accion" value="guardar-activar">Guardar y activar</button><button class="btn btn-outline-primary" name="accion" value="guardar">Solo guardar</button><button class="btn btn-outline-primary" name="accion" value="probar" formnovalidate>Probar conexión</button></div>
+    </form>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>Configuraciones guardadas</h2><p>Se vuelven a validar con tu sesión de Microsoft Graph al seleccionarlas.</p></div><span class="status status-neutral">@Model.SavedConfigurations.Count</span></div>
+    @if (!string.IsNullOrWhiteSpace(Model.SavedConfigurationsMessage)) { <div class="error-message" role="status">ⓘ @Model.SavedConfigurationsMessage</div> }
+    else if (Model.SavedConfigurations.Count == 0) { <div class="empty-state"><strong>No hay configuraciones guardadas</strong><span>Selecciona una carpeta y usa «Guardar configuración».</span></div> }
+    else
+    {
+        <div class="table-responsive"><table class="table app-table"><thead><tr><th>Sitio</th><th>Biblioteca</th><th>Carpeta</th><th>Guardada</th><th></th></tr></thead><tbody>
+        @foreach (var item in Model.SavedConfigurations)
+        {
+            var active = activeCfg is not null && item.CarpetaId == activeCfg.CarpetaId;
+            <tr><td><strong>@item.SiteName</strong></td><td>@item.LibraryName</td><td><code>@item.RelativePath</code></td><td>@item.SavedAt.ToString("dd/MM/yyyy HH:mm")</td>
+            <td>@if (active){<span class="status status-procesado">Activa</span>}else if (Model.IsGraphMode){<form asp-action="SeleccionarConfiguracion" method="post"><input type="hidden" name="carpetaId" value="@item.CarpetaId" /><button class="btn btn-outline-primary" type="submit">Activar</button></form>}</td></tr>
+        }
+        </tbody></table></div>
+    }
+</section>
+
+<div class="explorer-layout">
+    <section class="panel explorer-panel">
+        <div class="panel-heading"><div><h2>Explorador de SharePoint</h2><p>@(Model.IsGraphMode ? "Contenido real consultado con tu sesión de Microsoft Graph (solo lectura)." : "Contenido local simulado; no se realizan solicitudes HTTP.")</p></div><span class="demo-pill">@(Model.IsGraphMode ? "Exploración real" : "Exploración simulada")</span></div>
+
+        <div class="library-tabs" aria-label="Bibliotecas de demostración">
+            @foreach (var library in Model.Libraries)
+            {
+                <a class="library-tab @(library.DriveId == Model.CurrentDriveId ? "active" : "")" asp-action="SharePoint" asp-route-driveId="@library.DriveId" asp-route-folderId="root" asp-route-selectedDriveId="@selectedDrive" asp-route-selectedFolderId="@selectedFolder"><span>▤</span><div><strong>@library.Nombre</strong><small>@library.Descripcion</small></div></a>
+            }
+        </div>
+
+        @if (Model.Contents is not null)
+        {
+            <nav class="folder-breadcrumb" aria-label="Ruta de carpeta">
+                @foreach (var crumb in Model.Contents.Breadcrumb)
+                {
+                    <a asp-action="SharePoint" asp-route-driveId="@Model.CurrentDriveId" asp-route-folderId="@crumb.ItemId" asp-route-selectedDriveId="@selectedDrive" asp-route-selectedFolderId="@selectedFolder">@crumb.Nombre</a><span>/</span>
+                }
+            </nav>
+
+            <div class="folder-toolbar"><div><strong>@Model.Contents.CurrentFolder.Nombre</strong><small>@Model.Contents.CurrentFolder.RutaRelativa</small></div><form asp-action="SeleccionarCarpeta" method="post"><input type="hidden" name="driveId" value="@Model.CurrentDriveId" /><input type="hidden" name="folderId" value="@Model.Contents.CurrentFolder.ItemId" /><button class="btn btn-primary" type="submit">Seleccionar esta carpeta</button></form></div>
+
+            <div class="folder-grid">
+                @foreach (var folder in Model.Contents.Folders)
+                {
+                    <a class="folder-card" asp-action="SharePoint" asp-route-driveId="@Model.CurrentDriveId" asp-route-folderId="@folder.ItemId" asp-route-selectedDriveId="@selectedDrive" asp-route-selectedFolderId="@selectedFolder"><span class="folder-icon">▰</span><div><strong>@folder.Nombre</strong><small>@(folder.CantidadElementos?.ToString() ?? "—") elemento(s)</small></div><b>›</b></a>
+                }
+                @if (Model.Contents.Folders.Count == 0) { <div class="folder-empty">Esta carpeta no contiene subcarpetas.</div> }
+            </div>
+
+            <div class="documents-heading"><div><h3>Documentos compatibles</h3><p>Solo se muestran PDF, XML y ZIP.</p></div><span>@Model.Contents.Documents.Count(d => d.Extension is ".pdf" or ".xml" or ".zip") archivo(s)</span></div>
+            <div class="table-responsive"><table class="table app-table document-table"><thead><tr><th>Documento</th><th>Tipo</th><th>Tamaño</th><th>Modificado</th><th>Origen</th></tr></thead><tbody>
+            @foreach (var document in Model.Contents.Documents.Where(d => d.Extension is ".pdf" or ".xml" or ".zip"))
+            {
+                <tr><td><span class="file-type">@document.Extension.TrimStart('.').ToUpperInvariant()</span><strong>@document.Nombre</strong></td><td>@document.Extension.TrimStart('.').ToUpperInvariant()</td><td>@((document.Tamano / 1024d).ToString("N0")) KB</td><td>@document.FechaModificacion.ToString("dd/MM/yyyy HH:mm")</td><td>@if (Model.IsGraphMode && Uri.TryCreate(document.UrlSharePoint, UriKind.Absolute, out var docUri) && docUri.Scheme == Uri.UriSchemeHttps){<a class="status status-procesado" href="@docUri" target="_blank" rel="noopener noreferrer">SharePoint</a>}else{<span class="status status-neutral">@(Model.IsGraphMode ? "SharePoint" : "Demostración")</span>}</td></tr>
+            }
+            @if (!Model.Contents.Documents.Any(d => d.Extension is ".pdf" or ".xml" or ".zip")) { <tr><td colspan="5"><div class="empty-state"><strong>No hay documentos compatibles</strong><span>La carpeta puede seleccionarse, pero actualmente no contiene PDF, XML o ZIP@(Model.IsGraphMode ? "" : " de demostración").</span></div></td></tr> }
+            </tbody></table></div>
+        }
+    </section>
+
+    <aside class="explorer-sidebar">
+        <section class="panel selection-preview">
+            <div class="panel-heading"><div><h2>Carpeta activa</h2><p>La que usa «Documentos». Se conserva tras reiniciar.</p></div><span class="status @(activeState is ActiveFolderState.Ready or ActiveFolderState.Unverified ? "status-procesado" : activeState == ActiveFolderState.AccessLost ? "status-error" : "status-neutral")">@(activeState switch { ActiveFolderState.Ready => "Verificada", ActiveFolderState.Unverified => "Guardada", ActiveFolderState.AccessLost => "Sin acceso", ActiveFolderState.Error => "Error", _ => "Ninguna" })</span></div>
+            @if (activeCfg is null) { <div class="empty-selection"><span>▰</span><strong>Sin carpeta activa</strong><p>@(Model.IsGraphMode ? "Selecciona una carpeta y usa «Guardar y activar»." : "En modo demostración la selección temporal hace de carpeta activa.")</p></div> }
+            else
+            {
+                <dl class="selection-data"><dt>Sitio</dt><dd>@activeCfg.SiteName</dd><dt>Biblioteca</dt><dd>@activeCfg.LibraryName</dd><dt>Ruta relativa</dt><dd><code>@activeCfg.RelativePath</code></dd>@if (Model.ActiveFolder?.UpdatedAtUtc is { } updatedUtc){<dt>Activada</dt><dd>@updatedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd>}</dl>
+                @if (activeState == ActiveFolderState.AccessLost || activeState == ActiveFolderState.Error) { <div class="error-message" role="status">ⓘ @Model.ActiveFolder!.Message</div> }
+                else if (activeState == ActiveFolderState.Unverified) { <div class="notice">Se verificará cuando explores su sitio o analices documentos.</div> }
+            }
+        </section>
+        <section class="panel selection-preview">
+            <div class="panel-heading"><div><h2>Carpeta seleccionada</h2><p>Selección temporal (aún no es la carpeta activa)</p></div><span class="status @(savedMatch is null ? "status-pendiente" : "status-procesado")">@(savedMatch is null ? "No guardada" : "Guardada")</span></div>
+            @if (Model.SelectedFolder is null)
+            {
+                <div class="empty-selection"><span>▰</span><strong>Ninguna carpeta seleccionada</strong><p>Navega por el explorador y utiliza “Seleccionar esta carpeta”.</p></div>
+            }
+            else
+            {
+                <dl class="selection-data"><dt>Sitio</dt><dd>@Model.Site.Nombre</dd><dt>Biblioteca</dt><dd>@Model.SelectedLibraryName</dd><dt>Ruta relativa</dt><dd><code>@Model.SelectedFolder.RutaRelativa</code></dd><dt>Identificador</dt><dd><code>@Model.SelectedFolder.ItemId</code></dd><dt>Archivos compatibles</dt><dd><strong>@Model.CompatibleDocumentCount</strong></dd></dl>
+                @if (savedMatch is null) { <div class="notice">Esta selección aún no está guardada.</div> } else { <div class="notice">Guardada el @savedMatch.SavedAt.ToString("dd/MM/yyyy HH:mm").</div> }
+            }
+        </section>
+        <section class="panel graph-roadmap"><div class="connection-icon">◫</div><h2>@(Model.IsGraphMode ? "Microsoft Graph (delegado)" : "Preparado para Microsoft Graph")</h2><ul><li>Resolver sitio por URL</li><li>Enumerar <code>/sites/{siteId}/drives</code></li><li>Navegar por <code>/children</code></li><li>Consultar metadatos del archivo</li><li>Descargar posteriormente con <code>/content</code></li></ul><div class="notice">@(Model.IsGraphMode ? "Solo lectura con tus permisos. No se descarga ni procesa ningún archivo." : "Establece SharePoint:Provider=Graph para consultar SharePoint real.")</div></section>
+    </aside>
+</div>
+
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

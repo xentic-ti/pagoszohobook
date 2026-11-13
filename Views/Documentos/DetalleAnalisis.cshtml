@@ -1,0 +1,70 @@
+@model DocumentoAnalisisViewModel
+@using Spagoszohobook.Models.Documents
+@{
+    ViewData["Title"] = "Detalle del análisis";
+    var d = Model.Document;
+}
+<div class="back-row"><a asp-action="Index">← Volver a documentos</a></div>
+
+<section class="panel mb-3">
+    <div class="panel-heading">
+        <div><span class="status status-pendiente">Sin guardar</span> <span class="status @DocumentLabels.StatusCss(d.Status)">@DocumentLabels.Status(d.Status)</span>
+            <h2 class="mt-2">@d.File.Name</h2>
+            <p>@DocumentLabels.Type(d.Type)@(d.Classification is { Score: > 0 } c ? $" · puntaje {c.Score}" : "") · @(d.File.Size / 1024d):N0 KB · hash @(d.ContentHash is { Length: >= 12 } h ? h[..12] : "—")</p></div>
+    </div>
+    <div class="notice mt-3">Resultados temporales. Los valores pueden editarse en pantalla solo para revisión visual; los cambios no se guardan en ningún lugar.</div>
+</section>
+
+@if (d.Classification is not null && d.Classification.Evidence.Count > 0)
+{
+    <section class="panel mb-3"><h2>Evidencias de clasificación</h2><p>@string.Join(" · ", d.Classification.Evidence)</p>@if (d.Classification.Reason is not null){<div class="info-message mt-2">@d.Classification.Reason</div>}</section>
+}
+
+@if (d.Fields.Count > 0)
+{
+    var missing = d.Fields.Where(f => !f.IsIdentified).ToList();
+    <section class="panel mb-3">
+        <h2>Datos extraídos</h2><p>@d.IdentifiedFieldCount de @d.Fields.Count campo(s) identificados.</p>
+        <div class="form-row mt-3">
+            @foreach (var f in d.Fields)
+            {
+                <div class="form-field"><label>@f.Label</label><input class="form-control" value="@f.Value" placeholder="@(f.IsIdentified ? "" : "No identificado")" /></div>
+            }
+        </div>
+        @if (missing.Count > 0) { <div class="info-message">Campos faltantes: @string.Join(", ", missing.Select(m => m.Label))</div> }
+    </section>
+}
+
+@if (d.Warnings.Count > 0)
+{
+    <section class="panel mb-3"><h2>Advertencias</h2><ul>@foreach (var w in d.Warnings){<li>@w</li>}</ul></section>
+}
+
+<section class="panel mb-3">
+    <h2>Documentos relacionados</h2>
+    @if (d.Match is null)
+    {
+        <p>Este documento no participa en la vinculación.</p>
+    }
+    else
+    {
+        <p>Vinculación: <span class="status @DocumentLabels.MatchCss(d.Match.Status)">@DocumentLabels.Match(d.Match.Status)</span> · Conciliación contable: <span class="status status-neutral">No evaluada</span></p><div class="notice">Vinculado = los documentos citan el mismo comprobante. Vínculo parcial = hay discrepancias o datos sin verificar. La conciliación contable (pagos, detracciones y saldos aplicados) no se realiza en esta fase y una coincidencia porcentual de importes no la sustituye.</div>
+        @if (d.Match.Links.Count > 0)
+        {
+            <div class="table-responsive"><table class="table app-table"><thead><tr><th>Tipo</th><th>Referencia</th><th>Documento</th><th>Monto</th><th>Resultado</th><th>Motivo</th></tr></thead><tbody>
+            @foreach (var l in d.Match.Links)
+            {
+                <tr><td>@l.Kind</td><td>@l.Reference</td>
+                <td>@if (l.TargetId is { } id && Model.Related.ContainsKey(id)){<a asp-action="DetalleAnalisis" asp-route-id="@id">@l.TargetName</a>}else{<span>@(l.TargetName ?? "—")</span>}</td>
+                <td>@(l.Amount is null ? "—" : $"{l.Currency} {l.Amount:0.00}")</td>
+                <td><span class="status @DocumentLabels.MatchCss(l.Status)">@DocumentLabels.Match(l.Status)</span></td><td>@l.Reason@if (l.AmountNote is not null){<small class="d-block text-muted">@l.AmountNote</small>}</td></tr>
+            }
+            </tbody></table></div>
+        }
+    }
+</section>
+
+<section class="panel">
+    <details><summary><strong>Texto obtenido del PDF</strong> (temporal, para revisión)</summary>
+        <pre class="mt-3" style="white-space:pre-wrap;font-size:11px">@(string.IsNullOrEmpty(d.Text) ? "Sin texto." : d.Text)</pre></details>
+</section>

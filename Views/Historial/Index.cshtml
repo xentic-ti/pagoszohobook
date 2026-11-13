@@ -1,0 +1,4 @@
+@model IReadOnlyList<EventoHistorialViewModel>
+@{ ViewData["Title"] = "Historial"; }
+<div class="page-intro"><div><h2>Historial de actividad</h2><p>Trazabilidad visual preparada para los futuros procesos.</p></div><span class="demo-pill">Registros de ejemplo</span></div><div class="demo-banner"><strong>Actividad simulada.</strong> Estos registros no corresponden a operaciones reales ni a conexiones externas.</div>
+<section class="panel mt-4"><div class="table-responsive"><table class="table app-table"><thead><tr><th>Fecha y hora</th><th>Módulo</th><th>Acción</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>@foreach(var item in Model){<tr><td class="text-nowrap">@item.Fecha.ToString("dd/MM/yyyy HH:mm")</td><td><strong>@item.Modulo</strong></td><td>@item.Accion</td><td><span class="status @(item.Resultado.Contains("Error") ? "status-error" : "status-neutral")">@item.Resultado</span></td><td>@item.Detalle</td></tr>}</tbody></table></div></section>
