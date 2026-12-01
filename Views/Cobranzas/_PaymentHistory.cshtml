@@ -1,0 +1,24 @@
+@model Spagoszohobook.Controllers.CobranzasPageModel
+<details class="panel mt-3" open="@(Model.RegistrationMessage is not null || Model.Registrations.Any(x => x.State != "Completo") ? "open" : null)">
+    <summary class="fw-semibold">Registro de pagos <span class="text-muted small">· últimos @Model.Registrations.Count registros</span></summary>
+    @if (Model.RegistrationMessage is not null)
+    { <p class="mt-2 text-warning">@Model.RegistrationMessage</p> }
+    @if (Model.Registrations.Count == 0)
+    { <p class="mt-2">Los pagos registrados desde esta aplicación aparecerán aquí, incluso después de reiniciarla.</p> }
+    else
+    {
+        <div class="table-responsive"><table class="table app-table"><thead><tr><th>Fecha</th><th>Factura / organización</th><th>Importe</th><th>Resultado</th><th>Acción</th></tr></thead><tbody>
+        @foreach (var entry in Model.Registrations)
+        {
+            <tr><td>@entry.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                <td><strong>@entry.Intent.Row.Documento</strong><div class="small">@entry.Intent.OrganizationName</div></td>
+                <td>@entry.Intent.Row.Moneda @entry.Intent.Row.Importe.ToString("N2")</td>
+                <td><span class="status @(entry.State == "Completo" ? "status-success" : "status-pendiente")">@(entry.State switch { "Completo" => "Pago y PDF registrados", "Preparado" => "Pago no registrado", "Revision" or "Creando" => "Verificar resultado", _ => "Pago registrado · PDF pendiente" })</span><div class="small mt-1">@entry.Message</div>@if (entry.PaymentId is not null) { <div class="small">ID pago: @entry.PaymentId</div> }</td>
+                <td>@if (entry.State != "Completo") {
+                    <form asp-action="ReintentarPago" method="post"><input type="hidden" name="key" value="@entry.Key" /><button class="btn btn-outline-primary" type="submit">@(entry.State is "Revision" or "Creando" ? "Comprobar resultado" : entry.PaymentId is not null ? "Reintentar adjunto" : "Reintentar registro")</button></form>
+                }</td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
+</details>

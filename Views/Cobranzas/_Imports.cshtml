@@ -1,0 +1,22 @@
+@model Spagoszohobook.Controllers.CobranzasPageModel
+<section class="panel">
+    <div class="panel-heading"><div><h2>Importaciones guardadas</h2><p>Retoma los pendientes de cualquier archivo. Los resultados se conservan en SQL; antes de registrar se comprueba nuevamente la factura en Zoho.</p></div></div>
+    @if (Model.ImportError is not null)
+    { <div class="alert alert-warning">@Model.ImportError</div> }
+    @if (Model.Imports.Count == 0)
+    { <p>No hay importaciones guardadas. Analiza un Excel desde SharePoint para comenzar.</p> }
+    else
+    {
+        <div class="table-responsive"><table class="table app-table"><thead><tr><th>Importado</th><th>Archivo / origen</th><th>Organización</th><th>Filas</th><th>Sin registrar</th><th>Observadas</th><th></th></tr></thead><tbody>
+        @foreach (var import in Model.Imports)
+        {
+            var registered = import.Validation?.Rows.Count(x => x.Status == "registrado") ?? 0;
+            var observed = import.Validation is null ? import.Rows.Count(x => !x.EsValida) : import.Validation.Rows.Count(x => !x.Ready && x.Status != "registrado");
+            <tr><td>@import.ImportedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td><td><strong>@import.Excel</strong><div class="small text-muted">@import.FolderPath</div></td><td>@(import.Validation?.OrganizationName ?? "Sin validar")</td><td>@import.Rows.Count</td><td>@(import.Rows.Count - registered)</td><td>@observed</td><td>
+                <form asp-action="RetomarImportacion" method="post"><input type="hidden" name="importId" value="@import.ImportId" /><button class="btn btn-outline-primary" type="submit">Retomar</button></form>
+            </td></tr>
+        }
+        </tbody></table></div>
+        <small class="text-muted">Los contadores muestran la última validación de cada análisis. Dos análisis pueden contener la misma operación; no sumes sus filas como pagos diferentes.</small>
+    }
+</section>

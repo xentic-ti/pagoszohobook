@@ -8,6 +8,7 @@ using Spagoszohobook.Data;
 using Spagoszohobook.Services;
 using Spagoszohobook.Services.Configuration;
 using Spagoszohobook.Services.Documents;
+using Spagoszohobook.Services.Cobranzas;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -57,6 +58,28 @@ builder.Services.AddScoped<IActiveFolderProvider>(sp => authStatus.IsGraphMode
     : ActivatorUtilities.CreateInstance<MemoryActiveFolderProvider>(sp));
 
 builder.Services.AddMemoryCache();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.IdleTimeout = TimeSpan.FromHours(2);
+});
+builder.Services.AddScoped<ZohoBooksOAuthService>();
+builder.Services.AddScoped<ZohoBooksSessionService>();
+builder.Services.AddScoped<ICobroJournal, SqlCobroJournal>();
+builder.Services.AddScoped<SqlCobranzaImports>();
+builder.Services.AddScoped<ICobroPdfSource, SharePointCobroPdfSource>();
+builder.Services.AddScoped<CobroRegistrationService>();
+builder.Services.AddScoped<IZohoCobroValidator>(sp => sp.GetRequiredService<ZohoCobranzasService>());
+builder.Services.AddHttpClient<IZohoCobroApi, ZohoCobroApi>(client => client.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<ZohoCobranzasService>(client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<FlujoEfectivoReader>();
+builder.Services.AddScoped<SharePointCobranzasImportService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IAuthorizationHandler, SharePointAccessHandler>();
 builder.Services.AddAuthorizationBuilder()
@@ -121,6 +144,7 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 if (authStatus.IsGraphMode) app.UseAuthentication();
+app.UseSession();
 app.UseAuthorization();
 
 app.MapStaticAssets();

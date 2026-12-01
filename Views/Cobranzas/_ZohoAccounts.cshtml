@@ -1,0 +1,64 @@
+@model Spagoszohobook.Controllers.CobranzasPageModel
+@if (Model.Total > 0)
+{
+    <section class="panel mb-3">
+        <h2>Validar cobranzas en Zoho Books</h2>
+        <p>Selecciona la organización y relaciona las cuentas del Excel con las cuentas de depósito de Zoho. La validación consulta facturas y pagos existentes; no registra pagos.</p>
+        @if (Model.ZohoMessage is not null)
+        { <div class="alert alert-warning">@Model.ZohoMessage</div> }
+        <p><a asp-controller="ZohoBooks" asp-action="Index">Conectar o autorizar de nuevo Zoho Books</a></p>
+        @if (Model.Organizations.Count > 0)
+        {
+            <form method="get" asp-action="Index" asp-fragment="cuentas" class="d-flex gap-2 align-items-end mb-3">
+                <input type="hidden" name="folderId" value="@Model.FolderId" />
+                <div><label for="organizationId" class="form-label">Organización de Zoho</label>
+                    <select id="organizationId" name="organizationId" class="form-select" required>
+                        <option value="">Seleccionar organización</option>
+                        @foreach (var organization in Model.Organizations)
+                        { <option value="@organization.Id" selected="@(organization.Id == Model.OrganizationId)">@organization.Name (@organization.Id)</option> }
+                    </select>
+                </div>
+                <button class="btn btn-outline-primary" type="submit">Cargar cuentas de Zoho</button>
+            </form>
+        }
+        @if (Model.OrganizationId is not null && Model.Banks.Count > 0)
+        {
+            <form asp-action="ValidarZoho" asp-fragment="resultados" method="post">
+                <input type="hidden" name="folderId" value="@Model.FolderId" />
+                <input type="hidden" name="importId" value="@Model.ImportId" />
+                <input type="hidden" name="organizationId" value="@Model.OrganizationId" />
+                <div class="table-responsive"><table class="table"><thead><tr><th>Cuenta en Excel</th><th>Moneda</th><th>Depositar en Zoho</th></tr></thead><tbody>
+                @for (var i = 0; i < Model.Mappings.Count; i++)
+                {
+                    var mapping = Model.Mappings[i];
+                    <tr><td>@mapping.Account<input type="hidden" name="mappings[@i].Account" value="@mapping.Account" /></td>
+                        <td>@mapping.Currency<input type="hidden" name="mappings[@i].Currency" value="@mapping.Currency" /></td>
+                        <td><label class="visually-hidden" for="bank-@i">Cuenta Zoho para @mapping.Account</label><select id="bank-@i" name="mappings[@i].BankId" class="form-select">
+                            <option value="">Seleccionar cuenta</option>
+                            @foreach (var bank in Model.Banks.Where(x => x.Currency.Equals(mapping.Currency, StringComparison.OrdinalIgnoreCase)))
+                            { <option value="@bank.Id" selected="@(bank.Id == mapping.BankId)">@bank.Name — @bank.Currency</option> }
+                        </select></td>
+                    </tr>
+                }
+                </tbody></table></div>
+                <button class="btn btn-primary" type="submit">Validar facturas y pagos en Zoho</button>
+            </form>
+        }
+        else if (Model.OrganizationId is not null && Model.ZohoMessage is null)
+        { <p>No se encontraron cuentas bancarias activas disponibles en esta organización.</p> }
+        @if (Model.Validation is not null)
+        {
+            <p class="mt-3"><strong>Última validación:</strong> @Model.Validation.OrganizationName · @Model.Validation.CheckedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p>
+            <p><strong>@Model.Validation.Rows.Count(x => x.Ready) listas para registrar.</strong> Los saldos deberán comprobarse otra vez al registrar el pago.</p>
+        }
+    </section>
+}
+else
+{
+    <section class="panel setup-empty">
+        <span class="setup-empty-mark" aria-hidden="true">02</span>
+        <h2>Primero, selecciona el Excel</h2>
+        <p>Al leer los archivos de SharePoint podrás elegir la organización de Zoho y relacionar sus cuentas bancarias.</p>
+        <a href="#origen" class="btn btn-outline-primary mt-3" data-cobranzas-tab="origen">Seleccionar archivos</a>
+    </section>
+}

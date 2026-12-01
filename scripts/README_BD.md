@@ -1,5 +1,24 @@
 # Base de datos de Spagoszohobook / XenticCobranzas (propuesta)
 
+## Registro de cobranzas en Zoho (implementación actual)
+
+El apartado de diseño que sigue documenta la propuesta original. Para habilitar el nuevo registro de pagos sobre una base ya preparada:
+
+1. Utilizar la base existente preparada con los scripts 01, 02 y 03. No se necesita ningún script adicional ni cambios de tablas.
+2. La aplicación utiliza `ConnectionStrings:Spagoszohobook`. No crea tablas ni aplica migraciones.
+3. Reiniciar y autorizar de nuevo Zoho: se requieren `ZohoBooks.customerpayments.READ` y `ZohoBooks.customerpayments.CREATE`, además de los permisos de conciliación.
+4. Leer y validar el Excel otra vez. En una fila lista, usar **Revisar y registrar pago** y confirmar la vista previa.
+
+La persistencia usa las tablas existentes: `Clientes`, `Bancos`, `CuentasBancarias`, `Facturas`, `MovimientosBancarios`, `MovimientoFactura`, `DocumentosRecibidos`, `VersionesArchivo`, `DocumentosBancarios`, `Conciliaciones`, `RegistrosZohoBooks` y `Auditoria`. `EstadoEnvio`, `ClaveIdempotencia` y `ZohoPaymentId` guardan el envío. El campo `RespuestaApi` conserva un sobre JSON versionado con organización, usuario, instrucción, hash y estado del adjunto para recuperar reintentos. Cada cambio de estado deja una entrada en `Auditoria`. No se almacenan tokens ni el contenido del PDF.
+
+Los catálogos se completan con los datos reales consultados en Zoho y se reutilizan sus identificadores locales. La factura requiere el RUC real del emisor (se recupera del catálogo si existe; en otro caso se solicita en la confirmación), serie/correlativo, total y saldo. La cuenta requiere banco y número real, obtenidos de Zoho o de su vinculación existente en `CuentasBancarias.CodigoCuentaZoho`. Si faltan datos se detiene el registro, sin inventarlos. La aplicación guarda las relaciones en una transacción y usa bloqueos SQL por operación, factura y actualización de catálogos, sin agregar índices al esquema.
+
+Si la creación del pago tiene un resultado incierto, se busca en Zoho un pago con el marcador de correlación y datos coincidentes; sin evidencia no se repite el POST. Si ya existe ID, el reintento solo trabaja en el comprobante. Una subida con resultado incierto se comprueba antes de repetirse. El historial permanece disponible después de reiniciar.
+
+**Limitación de integración:** la creación del pago está documentada en [Customer Payments](https://www.zoho.com/books/api/v3/customer-payments/), pero la especificación OpenAPI pública consultada no contiene un endpoint para adjuntar archivos a pagos recibidos. El adaptador de adjuntos intenta `POST /customerpayments/{payment_id}/attachment` (multipart `attachment`), cuya disponibilidad debe confirmarse con Zoho o probarse en la organización demo. Un rechazo deja el pago como **PDF pendiente**; no se registra otro pago ni se adjunta el PDF a la factura como sustitución. El PDF se descarga de SharePoint y valida antes de crear el pago; un 403 de SharePoint bloquea el registro.
+
+---
+
 Destino previsto: SQL Server 2025 LocalDB, instancia `(localdb)\MSSQLLocalDB` (sin ejecutar todavía).
 
 Estado: **solo diseño**. Ningún script se ha ejecutado, no se creó la base, no hay conexión a SQL Server y no se tocó `XenticCobranzas.sql`.

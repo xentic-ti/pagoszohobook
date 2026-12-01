@@ -1,0 +1,49 @@
+@model Spagoszohobook.Controllers.ZohoBooksPageModel
+@{ ViewData["Title"] = "Conexión con Zoho Books"; }
+
+<div class="page-intro">
+    <div><h2>Zoho Books</h2><p>Autoriza la aplicación y verifica las organizaciones a las que tienes acceso.</p></div>
+    <span class="status @(Model.IsConnected ? "status-success" : "status-neutral")">@(Model.IsConnected ? "Conectado" : "Sin conexión")</span>
+</div>
+
+@if (TempData["ZohoError"] is string error)
+{ <div class="alert alert-danger" role="alert">@error</div> }
+@if (TempData["ZohoSuccess"] is string success)
+{ <div class="alert alert-success" role="status">@success</div> }
+@if (Model.Message is not null)
+{ <div class="alert alert-warning" role="alert">@Model.Message</div> }
+
+<section class="panel p-4">
+    @if (!Model.SignInAvailable)
+    {
+        <p>Configura primero el inicio de sesión Microsoft Entra de la aplicación para vincular la conexión de Zoho a tu usuario.</p>
+    }
+    else if (!Model.IsConfigured)
+    {
+        <p>Falta configurar el cliente OAuth Server-based de Zoho Books. Establece <code>ZohoBooks:ClientId</code> y <code>ZohoBooks:ClientSecret</code> con User Secrets y revisa la URL de retorno.</p>
+    }
+    else
+    {
+        <p>La conexión permite consultar organizaciones, facturas y cuentas, y crear pagos recibidos después de tu confirmación. Pulsa <strong>Autorizar de nuevo</strong> para conceder los permisos del módulo de pagos.</p>
+        <form asp-controller="ZohoBooks" asp-action="Connect" method="post">
+            <button type="submit" class="btn btn-primary">@(Model.IsConnected ? "Autorizar de nuevo" : "Conectar con Zoho Books")</button>
+        </form>
+        @if (Model.IsConnected)
+        {
+            <h3 class="mt-4">Organizaciones autorizadas</h3>
+            @if (Model.Organizations.Count == 0)
+            { <p>La conexión funciona, pero esta cuenta no tiene organizaciones de Zoho Books disponibles.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var organization in Model.Organizations)
+                    { <li><strong>@organization.Name</strong> — ID: <code>@organization.Id</code></li> }
+                </ul>
+            }
+            <form asp-controller="ZohoBooks" asp-action="Disconnect" method="post">
+                <button type="submit" class="btn btn-outline-secondary">Desconectar esta sesión</button>
+            </form>
+        }
+        <p class="text-muted mt-3">La autorización permanece solo en la memoria del servidor y se pierde al reiniciar la aplicación o al expirar la sesión.</p>
+    }
+</section>

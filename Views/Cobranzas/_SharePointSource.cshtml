@@ -1,0 +1,49 @@
+@model Spagoszohobook.Controllers.CobranzasPageModel
+<section class="panel mb-3">
+    <div class="panel-heading mb-3"><div><h2>Archivos de SharePoint</h2><p>Selecciona el Excel y la carpeta de sus comprobantes PDF.</p></div><a class="text-link small" asp-controller="Configuracion" asp-action="SharePoint">Cambiar sitio o biblioteca</a></div>
+    @if (Model.Contents is not null)
+    {
+        <nav aria-label="Ruta de SharePoint" class="mb-3">
+            <a asp-action="Index" asp-fragment="origen" asp-route-folderId="root">Biblioteca</a>
+            @foreach (var crumb in Model.Contents.Breadcrumb.Take(Model.Contents.Breadcrumb.Count - 1))
+            {
+                <span> / </span><a asp-action="Index" asp-fragment="origen" asp-route-folderId="@crumb.ItemId">@crumb.Nombre</a>
+            }
+            <span> / @Model.Contents.CurrentFolder.Nombre</span>
+        </nav>
+        @if (Model.Contents.Folders.Count > 0)
+        {
+            <div class="d-flex gap-2 flex-wrap mb-3">
+                @foreach (var folder in Model.Contents.Folders)
+                {
+                    <a class="btn btn-outline-secondary" asp-action="Index" asp-fragment="origen" asp-route-folderId="@folder.ItemId">📁 @folder.Nombre</a>
+                }
+            </div>
+        }
+        @if (!Model.Contents.Documents.Any(x => x.Extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)))
+        {
+            <p>Esta carpeta no contiene un Excel .xlsx. Abre la carpeta que contiene los archivos procesados.</p>
+        }
+        else
+        {
+    <form asp-action="Importar" asp-fragment="resultados" method="post" class="d-flex gap-2 flex-wrap align-items-end">
+        <input type="hidden" name="folderId" value="@Model.FolderId" />
+        <div><label class="form-label" for="workbookId">Excel procesado</label><select id="workbookId" name="workbookId" class="form-select" required><option value="">Seleccionar Excel</option>@foreach (var file in Model.Contents.Documents.Where(x => x.Extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase))) { <option value="@file.ItemId">@file.Nombre</option> }</select></div>
+        <div><label class="form-label" for="voucherFolderId">Carpeta de comprobantes</label><select id="voucherFolderId" name="voucherFolderId" class="form-select"><option value="@Model.Contents.CurrentFolder.ItemId">Esta carpeta</option>@foreach (var folder in Model.Contents.Folders) { <option value="@folder.ItemId">@folder.Nombre</option> }</select></div>
+        <button class="btn btn-primary" type="submit">Analizar Excel y comprobantes</button>
+    </form>
+        }
+        <p class="mt-2">PDFs junto al Excel: @Model.Contents.Documents.Count(x => x.Extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)). Si los comprobantes están en una subcarpeta, selecciónala antes de analizar.</p>
+    }
+    <p class="mt-3">Los resultados se guardan en SQL y puedes retomarlos desde Importaciones guardadas. Analizar el Excel no registra pagos en Zoho Books.</p>
+    @if (Model.SourceName.Length > 0) { <p class="mt-2"><strong>Origen:</strong> @Model.SourcePath/@Model.SourceName</p> }
+    @if (Model.SourceName.Length > 0)
+    {
+        <details class="source-details mt-3"><summary>Comprobantes identificados y criterio de asociación</summary><div class="source-details-body">
+            <strong>PDFs encontrados en @Model.VoucherFolderPath: @Model.VoucherFiles.Count.</strong>
+            Se asocian por factura, cliente y fecha del nombre de archivo del agente; también se admite el número de voucher en el nombre. Aún no se analiza el contenido del PDF.
+            @if (Model.VoucherFiles.Count > 0)
+            { <div class="mt-2"><strong>Ejemplos de nombres:</strong> @string.Join(" · ", Model.VoucherFiles.Take(8))</div> }
+        </div></details>
+    }
+</section>

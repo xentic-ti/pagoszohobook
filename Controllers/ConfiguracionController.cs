@@ -142,7 +142,7 @@ public class ConfiguracionController(
         });
     }
 
-    public IActionResult ZohoBooks() => View();
+    public IActionResult ZohoBooks() => RedirectToAction("Index", "ZohoBooks")!;
 
     private Task<SharePointExplorerPageViewModel> BuildErrorPageAsync(SharePointSourceConfiguration configuration, string message) =>
         Task.FromResult(new SharePointExplorerPageViewModel

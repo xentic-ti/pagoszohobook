@@ -1,0 +1,115 @@
+@model Spagoszohobook.Controllers.CobranzasPageModel
+@{
+    ViewData["Title"] = "Ingresos de clientes";
+    var hasData = Model.Total > 0;
+    var sourceLabel = hasData ? Model.SourceName : "Selecciona una carpeta y su Excel";
+    var organization = Model.Organizations.FirstOrDefault(x => x.Id == Model.OrganizationId)?.Name
+        ?? Model.Validation?.OrganizationName ?? "Selecciona la organización de Zoho";
+}
+<link rel="stylesheet" href="~/css/cobranzas.css" asp-append-version="true" />
+@section Scripts {
+    <script src="~/js/cobranzas.js" asp-append-version="true"></script>
+}
+
+<div class="cobranzas-workspace">
+    <div class="page-intro cobranzas-intro">
+        <div><span class="workspace-eyebrow">GESTIÓN DE COBRANZAS</span><h2>Movimientos bancarios</h2><p>Revisa los comprobantes y valida las cobranzas antes de registrarlas en Zoho Books.</p></div>
+        <span class="workspace-mode"><span aria-hidden="true"></span>Registro con confirmación</span>
+    </div>
+
+    @if (Model.Error is not null)
+    { <div class="alert alert-danger" role="alert">@Model.Error</div> }
+    @if (Model.Message is not null)
+    { <div class="alert alert-success" role="status">@Model.Message</div> }
+
+    <div class="cobranzas-metrics" aria-label="Resumen de cobranzas">
+        <div class="compact-metric metric-ready"><span class="compact-metric-label">Listos para registrar</span><strong>@Model.Ready</strong><span class="compact-metric-note">Validados en Zoho</span></div>
+        <div class="compact-metric"><span class="compact-metric-label">Registros cargados</span><strong>@Model.Total</strong><span class="compact-metric-note">Desde el Excel</span></div>
+        <div class="compact-metric"><span class="compact-metric-label">Por conciliar</span><strong>@Model.Pending</strong><span class="compact-metric-note">Pendientes de validación</span></div>
+        <div class="compact-metric"><span class="compact-metric-label">Ya registrados en Zoho</span><strong>@Model.AlreadyRegistered</strong><span class="compact-metric-note">Pagos existentes</span></div>
+        <div class="compact-metric metric-observed"><span class="compact-metric-label">Observados</span><strong>@Model.Observed</strong><span class="compact-metric-note">Requieren revisión</span></div>
+    </div>
+
+    <div class="workspace-context" aria-label="Origen de la información">
+        <div><span class="context-label">ARCHIVO</span><strong title="@sourceLabel">@sourceLabel</strong></div>
+        <div><span class="context-label">ORGANIZACIÓN</span><strong title="@organization">@organization</strong></div>
+        @if (Model.Validation is not null)
+        { <span class="context-checked">Validado: @Model.Validation.CheckedAt.ToLocalTime().ToString("dd/MM HH:mm")</span> }
+    </div>
+
+    <nav class="workspace-tabs" aria-label="Etapas de la cobranza">
+        <div class="nav" id="cobranzas-tabs" role="tablist">
+            <button class="workspace-tab @(hasData ? "active" : "")" id="tab-resultados" data-bs-toggle="tab" data-bs-target="#resultados" type="button" role="tab" aria-controls="resultados" aria-selected="@(hasData ? "true" : "false")"><span>Resultados</span><span class="tab-count">@Model.Total</span></button>
+            <button class="workspace-tab @(!hasData ? "active" : "")" id="tab-origen" data-bs-toggle="tab" data-bs-target="#origen" type="button" role="tab" aria-controls="origen" aria-selected="@(!hasData ? "true" : "false")"><span class="tab-step" aria-hidden="true">01</span><span>Archivos de SharePoint</span>@if (hasData) { <span class="tab-indicator" aria-label="Excel leído"></span> }</button>
+            <button class="workspace-tab" id="tab-importaciones" data-bs-toggle="tab" data-bs-target="#importaciones" type="button" role="tab" aria-controls="importaciones" aria-selected="false">Importaciones guardadas <span class="tab-count">@Model.Imports.Count</span></button>
+            <button class="workspace-tab" id="tab-cuentas" data-bs-toggle="tab" data-bs-target="#cuentas" type="button" role="tab" aria-controls="cuentas" aria-selected="false"><span class="tab-step" aria-hidden="true">02</span><span>Cuentas de Zoho</span>@if (Model.Validation is not null) { <span class="tab-indicator" aria-label="Validación realizada"></span> }</button>
+        </div>
+    </nav>
+
+    <div class="tab-content workspace-tab-content">
+        <div class="tab-pane" id="importaciones" role="tabpanel" aria-labelledby="tab-importaciones" tabindex="0"><partial name="_Imports" model="Model" /></div>
+        <div class="tab-pane @(hasData ? "show active" : "")" id="resultados" role="tabpanel" aria-labelledby="tab-resultados" tabindex="0">
+<section class="panel filter-panel">
+    <h2>Buscar operaciones</h2>
+    <form method="get" asp-action="Index" asp-fragment="resultados" class="cobranzas-filter mt-3">
+        <input type="hidden" name="folderId" value="@Model.FolderId" />
+        <input type="hidden" name="organizationId" value="@Model.OrganizationId" />
+        <div><label for="voucher">Número de voucher</label><input id="voucher" name="voucher" value="@Model.Voucher" class="form-control" placeholder="Ej. CBME-141026" /></div>
+        <div><label for="operacion">N.º operación bancaria</label><input id="operacion" name="operacion" value="@Model.Operacion" class="form-control" /></div>
+        <div><label for="cliente">Cliente</label><input id="cliente" name="cliente" value="@Model.Cliente" class="form-control" /></div>
+        <div><label for="estado">Estado</label><select id="estado" name="estado" class="form-select"><option value="">Todos</option><option value="pendiente" selected="@(Model.Estado == "pendiente")">Pendientes</option><option value="observado" selected="@(Model.Estado == "observado")">Observados</option><option value="listo" selected="@(Model.Estado == "listo")">Listos para registrar</option><option value="registrado" selected="@(Model.Estado == "registrado")">Ya registrados</option></select></div>
+        <button class="btn btn-primary" type="submit">Buscar</button>
+        <a class="btn btn-outline-secondary" asp-action="Index" asp-route-folderId="@Model.FolderId" asp-route-organizationId="@Model.OrganizationId" asp-fragment="resultados">Limpiar</a>
+    </form>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>Ingresos importados</h2><p>Se muestran hasta 200 filas por búsqueda. Los documentos con varias facturas necesitan distribuir el importe.</p></div></div>
+    @if (Model.Total == 0)
+    {
+        <div class="empty-state"><strong>Aún no hay cobranzas leídas</strong><span>Selecciona una carpeta de SharePoint para revisar su Excel y comprobantes.</span></div>
+    }
+    else
+    {
+        <div class="table-responsive"><table class="table app-table cobranzas-table"><thead><tr><th>Fecha</th><th>Voucher</th><th>Comprobante</th><th>Operación bancaria</th><th>Cliente</th><th>Cuenta bancaria</th><th>Moneda</th><th class="text-end">Importe</th><th>Documento</th><th>Lectura Excel</th><th>Validación Zoho</th></tr></thead><tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr><td>@row.Fecha?.ToString("dd/MM/yyyy")</td><td><strong>@row.Voucher</strong></td><td>@if (row.VoucherUrl is not null && Uri.TryCreate(row.VoucherUrl, UriKind.Absolute, out var voucherUri) && voucherUri.Scheme == Uri.UriSchemeHttps && voucherUri.Host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase)) { <a href="@row.VoucherUrl" target="_blank" rel="noopener noreferrer">@row.VoucherArchivo</a> } else { <span>Sin archivo</span> }@if (row.Identificacion is not null) { <small class="d-block text-muted">@row.Identificacion</small> }</td><td>@row.Operacion</td><td>@row.Cliente</td><td>@row.Cuenta</td><td>@row.Moneda</td><td class="text-end">@row.Importe.ToString("N2")</td><td>@row.Documento</td><td><span class="status @(row.EsValida ? "status-pendiente" : "status-error")">@(row.EsValida ? "Identificado" : "Observado")</span>@if (!row.EsValida) { <small class="d-block text-danger mt-1">Fila @row.Fila: @row.Observacion</small> }</td><td>
+                @{ var check = Model.Validation?.Rows.FirstOrDefault(x => x.Row == row.Fila); }
+                @if (check is null)
+                { <span class="text-muted">Sin validar</span> }
+                else
+                {
+                    <span class="status @(check.Ready ? "status-success" : check.Status == "registrado" ? "status-neutral" : "status-error")">@check.Label</span>
+                    <div class="small mt-1">@check.Message</div>
+                    @if (check.Invoice is not null)
+                    {
+                        <div class="small mt-1"><strong>@check.Invoice.Number</strong> · @check.Invoice.Customer<br />Saldo: @check.Invoice.Currency @check.Invoice.Balance.ToString("N2")<br />Cuenta de depósito: @(check.BankName ?? "Sin seleccionar")</div>
+                        <div class="small">Fecha propuesta: @row.Fecha?.ToString("dd/MM/yyyy") · Referencia: @row.Operacion</div>
+                    }
+                    @if (check.PaymentId is not null)
+                    { <div class="small">Pago Zoho: @check.PaymentId</div> }
+                    @if (check.Ready && Model.RegistrationMessage is null)
+                    {
+                        <a class="btn btn-outline-primary mt-2" asp-action="PrepararPago" asp-route-importId="@Model.ImportId" asp-route-rowNumber="@row.Fila" asp-route-organizationId="@Model.OrganizationId">Revisar y registrar pago</a>
+                    }
+                    else if (check.Ready)
+                    { <div class="small text-warning mt-2">El registro requiere configurar SQL. Revisa el aviso del historial.</div> }
+                }
+            </td></tr>
+        }
+        </tbody></table></div>
+    }
+</section>
+
+<partial name="_PaymentHistory" model="Model" />
+        </div>
+        <div class="tab-pane @(!hasData ? "show active" : "")" id="origen" role="tabpanel" aria-labelledby="tab-origen" tabindex="0">
+            <partial name="_SharePointSource" model="Model" />
+        </div>
+        <div class="tab-pane" id="cuentas" role="tabpanel" aria-labelledby="tab-cuentas" tabindex="0">
+            <partial name="_ZohoAccounts" model="Model" />
+        </div>
+    </div>
+    <p class="workspace-footnote">La lectura del Excel se guarda en SQL y puede retomarse desde Importaciones guardadas. Los pagos se registran únicamente después de confirmarlos y su historial se guarda en SQL.</p>
+</div>

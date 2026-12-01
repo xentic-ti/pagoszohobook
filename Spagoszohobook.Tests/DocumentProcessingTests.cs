@@ -56,9 +56,10 @@ public class DocumentProcessingTests
         ["AzureAd:ClientSecret"] = "x"
     }).Build());
 
-    private static GraphSharePointFileContentService Content(NamedFactory f, int maxMb = 1, bool auth = true, bool allow = true) =>
+    private static GraphSharePointFileContentService Content(NamedFactory f, int maxMb = 1, bool auth = true,
+        bool allow = true, bool useBeta = false) =>
         new(f, new AllowDrive(allow), new FakeUser(auth ? "u1" : null), Status(),
-            Options.Create(new DocumentProcessingOptions { MaxFileSizeMb = maxMb }),
+            Options.Create(new DocumentProcessingOptions { MaxFileSizeMb = maxMb, UseBetaContentStreamFallback = useBeta }),
             NullLogger<GraphSharePointFileContentService>.Instance)
         { Delay = (_, _) => Task.CompletedTask };
 
@@ -107,6 +108,84 @@ public class DocumentProcessingTests
         var h = new RecordingHandler(_ => new HttpResponseMessage(code));
         var r = await Content(new NamedFactory(h)).DownloadAsync(Drive, "ITEM1", default);
         Assert.Equal(expected, r.Status);
+        if (code == HttpStatusCode.Forbidden) Assert.Contains("Microsoft Graph", r.Message);
+    }
+
+    [Fact]
+    public async Task Download_SharePointRedirectForbidden_IdentifiesTheFailingStage()
+    {
+        var graph = new RecordingHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("https://contoso.sharepoint.com/_layouts/download.aspx?token=abc");
+            return response;
+        });
+        var sharePoint = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        var result = await Content(new NamedFactory(graph, sharePoint)).DownloadAsync(Drive, "ITEM1", default);
+        Assert.Equal(SharePointExplorerStatus.Forbidden, result.Status);
+        Assert.Contains("SharePoint rechazó el enlace", result.Message);
+        Assert.Single(sharePoint.Calls);
+        Assert.False(sharePoint.Calls[0].HasAuth);
+    }
+
+    [Fact]
+    public async Task Download_SharePointRedirectForbidden_UsesGraphContentStreamInDevelopment()
+    {
+        var graph = new RecordingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains("/beta/"))
+                return Bytes([1, 2, 3]);
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("https://contoso.sharepoint.com/_layouts/download.aspx?token=abc");
+            return response;
+        });
+        var sharePoint = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        var result = await Content(new NamedFactory(graph, sharePoint), useBeta: true)
+            .DownloadAsync(Drive, "ITEM1", default);
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal([1, 2, 3], result.Value);
+        Assert.Contains(graph.Calls, x => x.Uri.AbsolutePath.EndsWith("/contentStream"));
+        Assert.All(sharePoint.Calls, x => Assert.False(x.HasAuth));
+    }
+
+    [Fact]
+    public async Task Download_GraphContentStreamFallbackStillEnforcesSizeLimit()
+    {
+        var graph = new RecordingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains("/beta/"))
+                return Bytes(new byte[2 * 1024 * 1024]);
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("https://contoso.sharepoint.com/_layouts/download.aspx?token=abc");
+            return response;
+        });
+        var sharePoint = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        var result = await Content(new NamedFactory(graph, sharePoint), maxMb: 1, useBeta: true)
+            .DownloadAsync(Drive, "ITEM1", default);
+        Assert.Equal(SharePointExplorerStatus.InvalidInput, result.Status);
+    }
+
+    [Fact]
+    public async Task Download_GraphFallbackErrorReportsCodeWithoutExposingLinkToken()
+    {
+        var graph = new RecordingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains("/beta/"))
+                return new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = new StringContent("""{"error":{"code":"accessDenied","message":"Sensitive details"}}""")
+                };
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("https://contoso.sharepoint.com/_layouts/download.aspx?UniqueId=123");
+            return response;
+        });
+        var sharePoint = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        var result = await Content(new NamedFactory(graph, sharePoint), useBeta: true)
+            .DownloadAsync(Drive, "ITEM1", default);
+        Assert.Equal(SharePointExplorerStatus.Forbidden, result.Status);
+        Assert.Contains("accessDenied", result.Message);
+        Assert.Contains("no incluía un token temporal", result.Message);
+        Assert.DoesNotContain("Sensitive details", result.Message);
     }
 
     [Fact]

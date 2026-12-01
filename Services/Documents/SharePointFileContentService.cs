@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Spagoszohobook.Models;
@@ -14,6 +15,8 @@ public sealed class DocumentProcessingOptions
     public int MaxFileSizeMb { get; set; } = 10;
     /// <summary>Máximo de PDF por ejecución, para acotar el consumo de Graph y memoria.</summary>
     public int MaxFilesPerRun { get; set; } = 50;
+    /// <summary>Recurso beta de Graph para tenants que rechazan enlaces temporales de SharePoint.</summary>
+    public bool UseBetaContentStreamFallback { get; set; }
     public long MaxFileSizeBytes => Math.Max(1, MaxFileSizeMb) * 1024L * 1024L;
 }
 
@@ -140,6 +143,8 @@ public sealed partial class GraphSharePointFileContentService(
         var max = options.Value.MaxFileSizeBytes;
         var uri = new Uri($"drives/{driveId}/items/{Uri.EscapeDataString(itemId)}/content", UriKind.Relative);
         HttpClient client = httpClientFactory.CreateClient(AuthenticatedClient);
+        var downloadingFromSharePoint = false;
+        var temporaryTokenInLink = false;
 
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
@@ -159,10 +164,13 @@ public sealed partial class GraphSharePointFileContentService(
                     && target.AbsolutePath.StartsWith("/v1.0/", StringComparison.Ordinal))
                 {
                     client = httpClientFactory.CreateClient(AuthenticatedClient);
+                    downloadingFromSharePoint = false;
                 }
                 else if (SharePointHost().IsMatch(target.Host))
                 {
                     client = httpClientFactory.CreateClient(PreAuthenticatedClient); // sin Bearer
+                    downloadingFromSharePoint = true;
+                    temporaryTokenInLink = target.Query.Contains("tempauth=", StringComparison.OrdinalIgnoreCase);
                 }
                 else
                 {
@@ -173,24 +181,77 @@ public sealed partial class GraphSharePointFileContentService(
                 continue;
             }
 
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+            {
+                if (downloadingFromSharePoint && options.Value.UseBetaContentStreamFallback)
+                    return await DownloadViaContentStreamAsync(driveId, itemId, max, temporaryTokenInLink, cancellationToken);
+                return Fail<byte[]>(SharePointExplorerStatus.Forbidden, downloadingFromSharePoint
+                    ? "SharePoint rechazó el enlace temporal de descarga (HTTP 403). El Excel aparece en la lista, pero no se pudo leer su contenido."
+                    : "Microsoft Graph denegó la descarga del Excel (HTTP 403). Ver el archivo en la lista no confirma permiso para leer su contenido.");
+            }
             if (!response.IsSuccessStatusCode) return Map<byte[]>(response.StatusCode);
 
-            if (response.Content.Headers.ContentLength is { } declared && declared > max)
-                return Fail<byte[]>(SharePointExplorerStatus.InvalidInput, TooLarge(max));
-
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            int read;
-            while ((read = await source.ReadAsync(chunk, cancellationToken)) > 0)
-            {
-                if (buffer.Length + read > max) return Fail<byte[]>(SharePointExplorerStatus.InvalidInput, TooLarge(max));
-                buffer.Write(chunk, 0, read);
-            }
-            return SharePointExplorerResult<byte[]>.Success(buffer.ToArray());
+            return await ReadContentAsync(response, max, cancellationToken);
         }
 
         return Fail<byte[]>(SharePointExplorerStatus.Error, "Demasiadas redirecciones en la descarga.");
+    }
+
+    private async Task<SharePointExplorerResult<byte[]>> DownloadViaContentStreamAsync(
+        string driveId, string itemId, long max, bool temporaryTokenInLink, CancellationToken ct)
+    {
+        // El recurso beta devuelve bytes desde Graph con el token delegado; no se usa el enlace temporal rechazado.
+        var url = new Uri($"https://graph.microsoft.com/beta/drives/{driveId}/items/{Uri.EscapeDataString(itemId)}/contentStream");
+        var graph = httpClientFactory.CreateClient(AuthenticatedClient);
+        using var response = await SendWithRetryAsync(graph, url, ct);
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            logger.LogWarning("La descarga alternativa de Graph beta terminó con HTTP {StatusCode}.", (int)response.StatusCode);
+            var errorCode = await ReadGraphErrorCodeAsync(response, ct);
+            var codeDetail = errorCode is null ? "" : $" Código Graph: {errorCode}.";
+            var linkDetail = temporaryTokenInLink
+                ? " El enlace de SharePoint sí incluía un token temporal."
+                : " El enlace de SharePoint no incluía un token temporal.";
+            return Fail<byte[]>(response.StatusCode == HttpStatusCode.Forbidden
+                ? SharePointExplorerStatus.Forbidden : SharePointExplorerStatus.Error,
+                $"SharePoint rechazó la descarga (403) y Graph beta respondió HTTP {(int)response.StatusCode}.{codeDetail}{linkDetail}");
+        }
+        return await ReadContentAsync(response, max, ct);
+    }
+
+    private static async Task<string?> ReadGraphErrorCodeAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var buffer = new byte[8192];
+            var count = await stream.ReadAsync(buffer, ct);
+            using var json = JsonDocument.Parse(buffer.AsMemory(0, count));
+            var code = json.RootElement.GetProperty("error").GetProperty("code").GetString();
+            return code is { Length: > 0 and <= 80 } && code.All(c => char.IsLetterOrDigit(c) || c is '_' or '-')
+                ? code : null;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<SharePointExplorerResult<byte[]>> ReadContentAsync(
+        HttpResponseMessage response, long max, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentLength is { } declared && declared > max)
+            return Fail<byte[]>(SharePointExplorerStatus.InvalidInput, TooLarge(max));
+        await using var source = await response.Content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await source.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > max) return Fail<byte[]>(SharePointExplorerStatus.InvalidInput, TooLarge(max));
+            buffer.Write(chunk, 0, read);
+        }
+        return SharePointExplorerResult<byte[]>.Success(buffer.ToArray());
     }
 
     public static string TooLarge(long maxBytes) =>
@@ -244,7 +305,8 @@ public sealed partial class GraphSharePointFileContentService(
                 continue;
             }
             if (!response.IsSuccessStatusCode && (int)response.StatusCode >= 400)
-                logger.LogWarning("Graph (lectura de archivo) respondió HTTP {StatusCode}.", (int)response.StatusCode);
+                logger.LogWarning("Descarga de archivo desde {Host} respondió HTTP {StatusCode}.",
+                    uri.IsAbsoluteUri ? uri.Host : "graph.microsoft.com", (int)response.StatusCode);
             return response;
         }
     }

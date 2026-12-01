@@ -1,0 +1,53 @@
+@model Spagoszohobook.Controllers.ConfirmarCobroModel
+@{ ViewData["Title"] = "Confirmar cobranza"; var intent = Model.Intent; }
+<div class="page-intro"><div><h2>Confirmar registro en Zoho Books</h2><p>Revisa los datos de esta cobranza antes de crear el pago recibido.</p></div></div>
+<section class="panel">
+    <h2>@intent.Row.Documento · @intent.Row.Cliente</h2>
+    <dl class="data-list">
+        <dt>Organización</dt><dd>@intent.OrganizationName</dd>
+        <dt>Importe a registrar</dt><dd><strong>@intent.Row.Moneda @intent.Row.Importe.ToString("N2")</strong></dd>
+        <dt>Saldo consultado</dt><dd>@intent.Row.Moneda @Model.Balance.ToString("N2")</dd>
+        <dt>Fecha del pago</dt><dd>@intent.Row.Fecha?.ToString("dd/MM/yyyy")</dd>
+        <dt>Referencia bancaria</dt><dd>@intent.Row.Operacion</dd>
+        <dt>Cuenta de depósito</dt><dd>@intent.BankName</dd>
+        <dt>Tipo de cambio</dt><dd>@intent.ExchangeRate.ToString("0.######") <small>(consultado en la factura de Zoho)</small></dd>
+        <dt>Forma de pago</dt><dd>@(intent.PaymentMode switch { "banktransfer" => "Transferencia bancaria", "bankremittance" => "Remesa bancaria", "check" => "Cheque", "cash" => "Efectivo", _ => "Otro" })</dd>
+        <dt>Comprobante verificado</dt><dd>@intent.Row.VoucherArchivo</dd>
+    </dl>
+    <details class="mt-3"><summary>Cambiar forma de pago</summary>
+        <form asp-action="PrepararPago" method="get" class="d-flex gap-2 mt-2">
+            <input type="hidden" name="importId" value="@Model.ImportId" /><input type="hidden" name="rowNumber" value="@intent.Row.Fila" /><input type="hidden" name="organizationId" value="@intent.OrganizationId" />
+            <label class="visually-hidden" for="payment-mode">Forma de pago</label><select id="payment-mode" name="paymentMode" class="form-select">
+                <option value="banktransfer" selected="@(intent.PaymentMode == "banktransfer")">Transferencia bancaria</option>
+                <option value="bankremittance" selected="@(intent.PaymentMode == "bankremittance")">Remesa bancaria</option>
+                <option value="check" selected="@(intent.PaymentMode == "check")">Cheque</option>
+                <option value="cash" selected="@(intent.PaymentMode == "cash")">Efectivo</option>
+                <option value="others" selected="@(intent.PaymentMode == "others")">Otro</option>
+            </select><button class="btn btn-outline-primary" type="submit">Actualizar vista previa</button>
+        </form>
+    </details>
+    <div class="alert alert-warning mt-3">
+        Esta acción crea un pago recibido en Zoho Books. Si el adjunto es rechazado, el pago permanecerá registrado y el comprobante quedará pendiente de reintento.
+        La integración del adjunto al pago todavía requiere verificación en la organización demo.
+    </div>
+    <form asp-action="RegistrarPago" method="post">
+        <input type="hidden" name="confirmationId" value="@Model.ConfirmationId" />
+        <div class="my-3">
+            <label class="form-label" for="payment-notes">Notas del pago</label>
+            <textarea class="form-control" id="payment-notes" name="notes" rows="3">@Spagoszohobook.Services.Cobranzas.ZohoCobroApi.PaymentNotes(intent, Spagoszohobook.Services.Cobranzas.CobroRegistrationService.Key(intent))</textarea>
+            <small class="text-muted">Puedes editar las notas. El identificador XENTIC se conserva al guardar para reconocer el pago en los reintentos.</small>
+        </div>
+        <div class="my-3">
+            <label class="form-label" for="issuer-ruc">RUC del emisor de la factura</label>
+            <input class="form-control" id="issuer-ruc" name="issuerRuc" value="@intent.IssuerRuc" pattern="[0-9]{11}" maxlength="11" inputmode="numeric" required readonly="@(!string.IsNullOrWhiteSpace(intent.IssuerRuc))" />
+            <small class="text-muted">Dato obligatorio del catálogo de facturas existente. Si la factura ya está guardada, se recupera automáticamente.</small>
+        </div>
+        @if (string.IsNullOrWhiteSpace(intent.BankNumber) || string.IsNullOrWhiteSpace(intent.BankInstitution))
+        { <div class="alert alert-warning">La cuenta seleccionada no tiene los datos bancarios requeridos por el catálogo local. Completa sus datos en Zoho o vincúlala en CuentasBancarias antes de registrar. No se usarán números ficticios.</div> }
+        <div class="form-check my-3"><input class="form-check-input" type="checkbox" id="confirm-payment" name="confirmed" value="true" required /><label class="form-check-label" for="confirm-payment">Confirmo la organización, factura, importe, cuenta de depósito y tipo de cambio indicados.</label></div>
+        <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-primary" type="submit">Confirmar y registrar pago</button>
+            <a class="btn btn-outline-secondary" asp-action="Index" asp-route-folderId="@Model.FolderId" asp-route-organizationId="@intent.OrganizationId" asp-fragment="resultados">Cancelar</a>
+        </div>
+    </form>
+</section>

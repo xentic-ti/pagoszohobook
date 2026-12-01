@@ -27,7 +27,7 @@ public sealed partial class GraphSharePointExplorerService(
     private const int MaxBreadcrumbDepth = 12;
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SelectionLifetime = TimeSpan.FromMinutes(30);
-    private static readonly string[] CompatibleExtensions = [".pdf", ".xml", ".zip"];
+    private static readonly string[] CompatibleExtensions = [".pdf", ".xml", ".zip", ".xlsx", ".jpg", ".jpeg", ".png", ".webp"];
 
     /// <summary>Permite a las pruebas evitar esperas reales.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
